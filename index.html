@@ -1,0 +1,135 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;padding:12px;background:var(--bg);color:#eef;font:15px sans-serif}
+#hud{padding:18px 20px;margin:8px 8px 14px;border:2px solid var(--s);border-radius:var(--r);box-shadow:0 0 var(--g) var(--p),inset 0 0 var(--g) var(--s)}
+h1{margin:0 0 var(--gap);font-size:.7em;color:var(--a);letter-spacing:.06em}
+#rows{display:flex;flex-direction:column;gap:var(--gap)}
+#rows.row{flex-direction:row;flex-wrap:wrap}
+#rows span{color:var(--p);margin-right:.5em;font-size:.7em}
+#panel{display:none}.open #panel{display:block}
+select,input,button{font:inherit;background:#1b1d24;color:#eef;border:1px solid #3a3e4b;border-radius:8px;padding:8px;margin:3px 0}
+input[type=range]{width:45%;vertical-align:middle}
+label{display:block}summary{padding:12px 0;font-weight:bold}
+</style>
+<div id="hud"><h1 id="title"></h1><div id="rows"></div></div>
+<button onclick="document.body.classList.toggle('open')">Settings</button>
+<div id="panel">
+<label>Theme <select id="theme"></select></label>
+<label>Preset <select id="preset"></select></label>
+<details><summary>Layout</summary><div id="els"></div>
+<label><input type="checkbox" id="row"> Horizontal</label>
+<label><input type="checkbox" id="compact"> Compact</label>
+<label>Spacing <input type="range" id="gap" max="40"></label>
+<input id="pname" placeholder="Preset name"> <button id="psave">Save preset</button></details>
+<details><summary>Customize theme</summary>
+<input id="tname" placeholder="Theme name">
+<label>Color to change <select id="ck"></select></label><div id="hsl"></div>
+<label>Font <select id="font"></select></label><div id="sliders"></div>
+<button id="tsave">Save theme</button> <button id="treset">Reset</button></details>
+<p id="note"></p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const NAMES = {fps:'FPS',battery:'Battery',status:'Power',app:'App',time:'Time',perf:'Performance'};
+const T = (name,primary,secondary,accent,background,glow=18) => ({name,primary,secondary,accent,background,
+  text:'#ffffff',fps:accent,battery:accent,font:'sans-serif',size:28,radius:22,glow,scale:100});
+const BUILTIN = {};
+[T('MYSTIC OVERLAY','#2979ff','#16336b','#4de8ff','#070c1c'),
+ T('GY2 OVERLAY','#9b4dff','#3d1c6e','#cf9bff','#12071f'),
+ T('VEDA OVERLAY','#22c55e','#14532d','#9dffbc','#101312'),
+ T('RAZI OVERLAY','#8b9096','#3a3d42','#d9dde2','#141517',4)].forEach(t => BUILTIN[t.name] = t);
+const P = (items,row=false,compact=false) => ({items:items.split(' '),row,compact});
+const PRESETS = {Minimal:P('fps battery app',true,true), Performance:P('fps app battery perf'),
+  Battery:P('battery status app'), 'Full Information':P('fps battery status app time perf'),
+  Custom:P('fps battery app time')};
+
+let S = {theme:'MYSTIC OVERLAY', preset:'Full Information', layout:PRESETS['Full Information'],
+  order:Object.keys(NAMES), sizes:{}, gap:10, themes:{}, presets:{}};
+try { Object.assign(S, JSON.parse(localStorage.halo || '{}')); } catch (e) {}
+const themes = () => ({...BUILTIN, ...S.themes});
+const presets = () => ({...PRESETS, ...S.presets});
+let th = {...(themes()[S.theme] || BUILTIN['MYSTIC OVERLAY'])};
+let data = {};
+const persist = () => localStorage.halo = JSON.stringify(S);
+const fill = (el,list,sel) => { el.innerHTML = list.map(v => `<option>${esc(v)}</option>`).join(''); el.value = sel; };
+
+function draw() {
+  const root = document.documentElement.style, L = S.layout, hud = $('hud');
+  for (const [v,k] of [['--p','primary'],['--s','secondary'],['--a','accent'],['--bg','background']]) root.setProperty(v, th[k]);
+  root.setProperty('--r', th.radius+'px');
+  root.setProperty('--g', th.glow+'px');
+  root.setProperty('--gap', S.gap+'px');
+  hud.style.fontFamily = th.font;
+  hud.style.fontSize = th.size * (L.compact ? .8 : 1) + 'px';
+  hud.style.zoom = th.scale / 100;
+  $('title').textContent = th.name;
+  $('rows').className = L.row ? 'row' : '';
+  $('rows').innerHTML = S.order.filter(k => L.items.includes(k)).map(k =>
+    `<div style="font-size:${S.sizes[k]||100}%;color:${th[k]||th.text}">` +
+    (L.compact && k != 'fps' ? '' : `<span>${NAMES[k]}</span>`) + `<b>${esc(data[k]||'--')}</b></div>`).join('');
+}
+
+function sync() {
+  persist();
+  fill($('theme'), Object.keys(themes()), S.theme);
+  fill($('preset'), Object.keys(presets()), S.preset);
+  $('row').checked = S.layout.row;
+  $('compact').checked = S.layout.compact;
+  $('gap').value = S.gap;
+  $('tname').value = th.name;
+  $('font').value = th.font;
+  for (const k of ['size','radius','glow','scale']) $('r_'+k).value = th[k];
+  $('els').innerHTML = S.order.map(k => `<div><input type="checkbox" data-k="${k}" ${S.layout.items.includes(k)?'checked':''}>
+    ${NAMES[k]} <button data-up="${k}">▲</button> <input type="range" min="60" max="200" value="${S.sizes[k]||100}" data-size="${k}"></div>`).join('');
+  draw();
+}
+
+const custom = change => { S.layout = {...S.layout, ...change}; S.preset = 'Custom'; sync(); };
+$('els').onchange = e => {
+  const {k, size} = e.target.dataset;
+  if (k) custom({items: e.target.checked ? [...S.layout.items, k] : S.layout.items.filter(x => x != k)});
+  if (size) { S.sizes[size] = +e.target.value; sync(); }
+};
+$('els').onclick = e => {
+  const k = e.target.dataset.up, i = S.order.indexOf(k);
+  if (i > 0) { [S.order[i-1], S.order[i]] = [k, S.order[i-1]]; sync(); }
+};
+$('row').onchange = e => custom({row: e.target.checked});
+$('compact').onchange = e => custom({compact: e.target.checked});
+$('gap').oninput = e => { S.gap = +e.target.value; persist(); draw(); };
+$('theme').onchange = e => { S.theme = e.target.value; th = {...themes()[S.theme]}; sync(); };
+$('preset').onchange = e => { S.preset = e.target.value; S.layout = presets()[S.preset]; sync(); };
+$('psave').onclick = () => {
+  const n = $('pname').value.trim();
+  if (n && !PRESETS[n]) { S.presets[n] = S.layout; S.preset = n; sync(); }
+};
+$('tsave').onclick = () => {
+  let n = $('tname').value.trim();
+  if (!n) return;
+  if (BUILTIN[n]) n += ' (custom)';
+  th.name = n; S.themes[n] = {...th}; S.theme = n; sync();
+};
+$('treset').onclick = () => { th = {...themes()[S.theme]}; sync(); };
+
+fill($('ck'), ['primary','secondary','accent','background','text','fps','battery','app','status','time','perf'], 'primary');
+$('hsl').innerHTML = [['Hue',360,220],['Saturation',100,80],['Lightness',100,55]].map(([n,max,v]) =>
+  `<label>${n} <input type="range" max="${max}" value="${v}"></label>`).join('');
+$('hsl').oninput = () => {
+  const [h,s,l] = [...$('hsl').querySelectorAll('input')].map(i => i.value);
+  th[$('ck').value] = `hsl(${h},${s}%,${l}%)`; draw();
+};
+fill($('font'), ['sans-serif','sans-serif-condensed','serif','monospace','casual'], th.font);
+$('font').onchange = e => { th.font = e.target.value; draw(); };
+$('sliders').innerHTML = [['size','Font size',16,60],['radius','Corner radius',0,60],['glow','Glow',0,50],['scale','Scale %',60,180]]
+  .map(([k,n,min,max]) => `<label>${n} <input type="range" id="r_${k}" min="${min}" max="${max}"></label>`).join('');
+$('sliders').oninput = e => { th[e.target.id.slice(2)] = +e.target.value; draw(); };
+
+function poll() {
+  data = window.Q ? JSON.parse(Q.stats()) : {};
+  data.time = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  $('note').textContent = data.hint || '';
+  draw();
+}
+sync(); poll(); setInterval(poll, 1000);
+</script>
